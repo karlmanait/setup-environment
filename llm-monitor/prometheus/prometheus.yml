@@ -1,0 +1,22 @@
+# OTLP clients (e.g. Claude Code) push metrics over OTLP to
+# http://localhost:9090/api/v1/otlp/v1/metrics (no scraping needed).
+global:
+  evaluation_interval: 1m
+
+otlp:
+  # Copy these OTel resource attributes onto every series as labels.
+  promote_resource_attributes:
+    - service.version
+    - host.name
+    - os.type
+
+storage:
+  tsdb:
+    # Accept samples that arrive slightly late or out of order.
+    out_of_order_time_window: 10m
+
+scrape_configs:
+  - job_name: claude-sessions
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["claude-exporter:9465"]

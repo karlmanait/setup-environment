@@ -1,0 +1,60 @@
+# LLM usage monitoring: clients (Claude Code, ...) -> OTLP or exporters -> Prometheus -> Grafana.
+# Grafana listens on all interfaces (http://<this-machine>:3000 from others);
+# Prometheus stays on 127.0.0.1.
+name: llm
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2y
+      - --web.enable-otlp-receiver
+      # Insert a 0 sample at each OTLP counter's start time so increase() counts
+      # the first export of a session (short sessions send only one sample).
+      - --enable-feature=created-timestamp-zero-ingestion,promql-extended-range-selectors
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  claude-exporter:
+    # exporters/claude.py: one service per exporters/<client>.py.
+    # Thread titles, project, models and start/last-activity times from the
+    # Claude Code transcripts; Prometheus scrapes it on the internal network.
+    image: python:3-alpine
+    restart: unless-stopped
+    user: "1000:1000"
+    command: ["python", "-u", "/app/claude.py"]
+    environment:
+      CLAUDE_PROJECTS_DIR: /data/projects
+    volumes:
+      - ./exporters:/app:ro
+      - ${HOME}/.claude/projects:/data/projects:ro
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      # Local-only instance: skip the login page.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/claude.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  prometheus-data:
+  grafana-data:
